@@ -1,0 +1,37 @@
+{
+  "properties": {
+    "title": "Test Translation Skill",
+    "summary": "Translate text between languages - TEST SKILL",
+    "description": "TEST SKILL: AI-powered translation service that converts text between multiple languages. Supports real-time translation, batch processing, and language detection. This is a test skill for validating Git sync functionality.",
+    "kind": "skill",
+    "lifecycleStage": "design",
+    "source": {
+      "type": "git",
+      "identifier": "https://github.com/test-org/skills/blob/main/test-translation-skill.json"
+    },
+    "compatibility": "Python 3.10+, Azure Translator API",
+    "allowedTools": [
+      "azure-translator",
+      "azure-openai-gpt4"
+    ],
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
+    },
+    "contacts": [
+      {
+        "name": "Test Team",
+        "email": "test@example.com"
+      }
+    ],
+    "customProperties": {
+      "allowedOperations": ["read", "translate", "detect"],
+      "restrictedOperations": ["write", "delete", "modify", "train"],
+      "readOnlyMode": true,
+      "dataClassification": "internal",
+      "requiresAuthentication": false,
+      "maxRequestsPerMinute": 50,
+      "testSkill": true
+    }
+  }
+}
