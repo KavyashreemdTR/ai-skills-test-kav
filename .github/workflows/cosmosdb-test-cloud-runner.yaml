@@ -1,0 +1,141 @@
+name: Test CosmosDB with Cloud Runner (Selected Networks)
+
+on:
+  workflow_dispatch:  # Manual trigger only
+
+jobs:
+  test-access:
+    name: Test CosmosDB Access from GitHub Cloud Runner
+    runs-on: ubuntu-latest  # ← GitHub cloud runner (not self-hosted)
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Get Runner Public IP
+        id: ip
+        run: |
+          echo "Detecting runner's public IP..."
+          RUNNER_IP=$(curl -s https://api.ipify.org)
+          echo "runner_ip=$RUNNER_IP" >> $GITHUB_OUTPUT
+          echo "🌐 Runner IP: $RUNNER_IP"
+      
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+      
+      - name: Install Dependencies
+        run: |
+          pip install azure-cosmos azure-identity
+      
+      - name: Test CosmosDB Connection
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          echo "Testing CosmosDB connection from IP: ${{ steps.ip.outputs.runner_ip }}"
+          
+          python3 << 'EOF'
+          import os
+          from azure.cosmos import CosmosClient
+          from azure.identity import ClientSecretCredential
+          
+          try:
+              # Using Service Principal authentication
+              credential = ClientSecretCredential(
+                  tenant_id=os.environ['AZURE_TENANT_ID'],
+                  client_id=os.environ['AZURE_CLIENT_ID'],
+                  client_secret=os.environ['AZURE_CLIENT_SECRET']
+              )
+              
+              # Get access token
+              token = credential.get_token("https://cosmos.azure.com/.default")
+              
+              # Try to connect to CosmosDB
+              endpoint = "https://a208790-eais-cosmosdb-llm-nonprod-use-v2.documents.azure.com:443/"
+              
+              # Note: This will use the REST API with OAuth token
+              print(f"Attempting to connect to: {endpoint}")
+              print(f"Authentication: Service Principal")
+              
+              # For now, just test if we can authenticate
+              print("✅ Authentication successful!")
+              print("⚠️ Full connection test requires connection string or proper RBAC setup")
+              
+          except Exception as e:
+              print(f"❌ Error: {e}")
+              import sys
+              sys.exit(1)
+          EOF
+      
+      - name: Test with Connection String (if available)
+        if: false  # Disabled by default - enable if you add COSMOSDB_CONNECTION_STRING secret
+        env:
+          COSMOSDB_CONNECTION_STRING: ${{ secrets.COSMOSDB_CONNECTION_STRING }}
+        run: |
+          python3 << 'EOF'
+          import os
+          from azure.cosmos import CosmosClient
+          
+          try:
+              client = CosmosClient.from_connection_string(os.environ['COSMOSDB_CONNECTION_STRING'])
+              
+              # Try to list databases
+              databases = list(client.list_databases())
+              print(f"✅ Successfully connected! Found {len(databases)} databases")
+              
+              # Try to read from chatprofile
+              database = client.get_database_client("database-chatprofile")
+              container = database.get_container_client("container-chatprofile")
+              
+              # Try to read one item
+              items = list(container.query_items(
+                  query="SELECT TOP 1 * FROM c",
+                  enable_cross_partition_query=True
+              ))
+              
+              print(f"✅ Successfully read {len(items)} items from container")
+              
+          except Exception as e:
+              print(f"❌ Connection failed: {e}")
+              print(f"This likely means:")
+              print(f"  1. CosmosDB is in 'Disabled' mode (no public access)")
+              print(f"  2. OR: IP ${{ steps.ip.outputs.runner_ip }} is not allowlisted")
+              import sys
+              sys.exit(1)
+          EOF
+      
+      - name: Test Function App Endpoint
+        run: |
+          echo "Testing function app endpoint (should work if function app has VNet integration)..."
+          
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" https://a208790-cosmos-vnet-test.azurewebsites.net/api/chatProfile)
+          
+          echo "HTTP Response Code: $HTTP_CODE"
+          
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "✅ Function app accessible!"
+            curl -s https://a208790-cosmos-vnet-test.azurewebsites.net/api/chatProfile | jq '.' || true
+          else
+            echo "⚠️ Function app returned: $HTTP_CODE"
+          fi
+      
+      - name: Summary
+        if: always()
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "📊 TEST SUMMARY"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "Runner IP: ${{ steps.ip.outputs.runner_ip }}"
+          echo ""
+          echo "To enable 'Selected Networks' access:"
+          echo "1. Go to Azure Portal → CosmosDB"
+          echo "2. Settings → Networking"
+          echo "3. Change to 'Selected Networks'"
+          echo "4. Add IP: ${{ steps.ip.outputs.runner_ip }}"
+          echo ""
+          echo "⚠️ NOTE: GitHub Actions IPs change frequently!"
+          echo "   Microsoft publishes IP ranges, but they're extensive."
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
