@@ -1,0 +1,135 @@
+name: Test CosmosDB Access - Public Disabled (Private Endpoint)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-private-endpoint:
+    runs-on: self-hosted
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Display runner info
+        run: |
+          echo "=== Runner Information ==="
+          echo "Runner: $RUNNER_NAME"
+          echo "OS: $RUNNER_OS"
+          hostname
+          ip addr show | grep "inet " | grep -v 127.0.0.1
+      
+      - name: Install Azure CLI (if needed)
+        run: |
+          if ! command -v az &> /dev/null; then
+            echo "Installing Azure CLI..."
+            curl -sL https://aka.ms/InstallAzureCLIDeb | sudo bash
+          else
+            echo "Azure CLI already installed"
+            az --version
+          fi
+      
+      - name: Install Python dependencies
+        run: |
+          pip3 install azure-cosmos azure-identity
+      
+      - name: Login to Azure with Managed Identity
+        run: |
+          echo "=== Logging in with Managed Identity ==="
+          az login --identity
+          az account show
+      
+      - name: Get CosmosDB Connection String
+        id: cosmos
+        run: |
+          echo "=== Getting CosmosDB Connection String ==="
+          COSMOS_DB_NAME="a208790-eais-cosmosdb-llm-nonprod-use-v2"
+          COSMOS_RG="a208790-premium-apim-eastus"
+          
+          # Get connection string
+          CONNECTION_STRING=$(az cosmosdb keys list \
+            --name $COSMOS_DB_NAME \
+            --resource-group $COSMOS_RG \
+            --type connection-strings \
+            --query "connectionStrings[0].connectionString" -o tsv)
+          
+          echo "::add-mask::$CONNECTION_STRING"
+          echo "connection_string=$CONNECTION_STRING" >> $GITHUB_OUTPUT
+          
+          # Get endpoint
+          ENDPOINT=$(az cosmosdb show \
+            --name $COSMOS_DB_NAME \
+            --resource-group $COSMOS_RG \
+            --query "documentEndpoint" -o tsv)
+          
+          echo "Endpoint: $ENDPOINT"
+          echo "endpoint=$ENDPOINT" >> $GITHUB_OUTPUT
+      
+      - name: Test CosmosDB Access
+        run: |
+          echo "=== Testing CosmosDB Access ==="
+          python3 << 'EOF'
+          import sys
+          from azure.cosmos import CosmosClient
+          from azure.identity import DefaultAzureCredential
+          import os
+          
+          # Get endpoint from environment
+          endpoint = "${{ steps.cosmos.outputs.endpoint }}"
+          database_name = "database-chatprofile"
+          container_name = "container-chatprofile"
+          
+          print(f"Connecting to: {endpoint}")
+          print(f"Database: {database_name}")
+          print(f"Container: {container_name}")
+          
+          try:
+              # Use managed identity
+              credential = DefaultAzureCredential()
+              client = CosmosClient(endpoint, credential)
+              
+              # Get database
+              database = client.get_database_client(database_name)
+              print("✓ Connected to database")
+              
+              # Get container
+              container = database.get_container_client(container_name)
+              print("✓ Connected to container")
+              
+              # Query items
+              query = "SELECT TOP 5 * FROM c"
+              items = list(container.query_items(query=query, enable_cross_partition_query=True))
+              
+              print(f"✓ Successfully queried {len(items)} items")
+              
+              if items:
+                  print("\nSample data:")
+                  for item in items[:2]:
+                      print(f"  - ID: {item.get('id', 'N/A')}")
+              
+              print("\n=== TEST PASSED ===")
+              print("✅ Self-hosted runner can access CosmosDB via Private Endpoint!")
+              
+          except Exception as e:
+              print(f"\n=== TEST FAILED ===")
+              print(f"❌ Error: {str(e)}")
+              sys.exit(1)
+          EOF
+      
+      - name: Check CosmosDB Network Configuration
+        run: |
+          echo "=== Current CosmosDB Network Configuration ==="
+          az cosmosdb show \
+            --name a208790-eais-cosmosdb-llm-nonprod-use-v2 \
+            --resource-group a208790-premium-apim-eastus \
+            --query "{publicNetworkAccess:publicNetworkAccess, isVirtualNetworkFilterEnabled:isVirtualNetworkFilterEnabled, privateEndpointConnections:privateEndpointConnections[0].privateLinkServiceConnectionState.status}" \
+            --output table
+      
+      - name: Summary
+        if: always()
+        run: |
+          echo "=== Test Summary ==="
+          echo "Scenario: Public Access Disabled + Private Endpoint"
+          echo "Runner: Self-hosted on Azure VM (VNet-integrated)"
+          echo "Network: Private connectivity via VNet"
+          echo "Status: Check steps above"
