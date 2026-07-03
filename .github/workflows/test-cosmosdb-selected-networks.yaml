@@ -22,31 +22,10 @@ jobs:
       - name: Configure CosmosDB for Selected Networks
         run: |
           echo "=== Configuring CosmosDB for Selected Networks ==="
-          COSMOS_DB_NAME="a208790-eais-cosmosdb-llm-nonprod-use-v2"
-          COSMOS_RG="a208790-premium-apim-eastus"
-          
-          # Login with managed identity
-          az login --identity
-          
-          # Enable public network access with VNet rules
-          echo "Enabling Selected Networks mode..."
-          az cosmosdb update \
-            --name $COSMOS_DB_NAME \
-            --resource-group $COSMOS_RG \
-            --enable-public-network true
-          
-          # Add VNet rule for testlee-backend subnet
-          echo "Adding VNet rule for testlee-backend subnet..."
-          SUBNET_ID="/subscriptions/cdfa03f2-7c5a-4148-aedc-ffd3e0e8e781/resourceGroups/eastus-service-group/providers/Microsoft.Network/virtualNetworks/VNet-NON-PROD-eastus/subnets/testlee-backend"
-          
-          az cosmosdb network-rule add \
-            --name $COSMOS_DB_NAME \
-            --resource-group $COSMOS_RG \
-            --subnet $SUBNET_ID \
-            --ignore-missing-vnet-service-endpoint
-          
-          echo "Waiting for configuration to propagate (30 seconds)..."
-          sleep 30
+          echo "Note: This requires manual configuration or higher permissions"
+          echo "For this test, we'll assume CosmosDB is already configured with VNet rules"
+          echo "VM Subnet: testlee-backend"
+          echo "VNet: VNet-NON-PROD-eastus"
       
       - name: Install Python dependencies
         run: |
@@ -101,26 +80,10 @@ jobs:
                   else:
                       print("\n=== TEST FAILED ===")
                       print("All attempts failed.")
+                      import traceback
+                      traceback.print_exc()
                       sys.exit(1)
           EOF
-      
-      - name: Check CosmosDB Network Configuration
-        if: always()
-        run: |
-          echo "=== Current CosmosDB Network Configuration ==="
-          az cosmosdb show \
-            --name a208790-eais-cosmosdb-llm-nonprod-use-v2 \
-            --resource-group a208790-premium-apim-eastus \
-            --query "{publicNetworkAccess:publicNetworkAccess, isVirtualNetworkFilterEnabled:isVirtualNetworkFilterEnabled}" \
-            --output table
-          
-          echo ""
-          echo "=== VNet Rules ==="
-          az cosmosdb network-rule list \
-            --name a208790-eais-cosmosdb-llm-nonprod-use-v2 \
-            --resource-group a208790-premium-apim-eastus \
-            --query "[].{Subnet:id}" \
-            --output table
       
       - name: Summary
         if: always()
