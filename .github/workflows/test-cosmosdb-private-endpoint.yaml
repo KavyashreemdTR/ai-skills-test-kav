@@ -33,38 +33,6 @@ jobs:
         run: |
           pip3 install azure-cosmos azure-identity
       
-      - name: Login to Azure with Managed Identity
-        run: |
-          echo "=== Logging in with Managed Identity ==="
-          az login --identity
-          az account show
-      
-      - name: Get CosmosDB Connection String
-        id: cosmos
-        run: |
-          echo "=== Getting CosmosDB Connection String ==="
-          COSMOS_DB_NAME="a208790-eais-cosmosdb-llm-nonprod-use-v2"
-          COSMOS_RG="a208790-premium-apim-eastus"
-          
-          # Get connection string
-          CONNECTION_STRING=$(az cosmosdb keys list \
-            --name $COSMOS_DB_NAME \
-            --resource-group $COSMOS_RG \
-            --type connection-strings \
-            --query "connectionStrings[0].connectionString" -o tsv)
-          
-          echo "::add-mask::$CONNECTION_STRING"
-          echo "connection_string=$CONNECTION_STRING" >> $GITHUB_OUTPUT
-          
-          # Get endpoint
-          ENDPOINT=$(az cosmosdb show \
-            --name $COSMOS_DB_NAME \
-            --resource-group $COSMOS_RG \
-            --query "documentEndpoint" -o tsv)
-          
-          echo "Endpoint: $ENDPOINT"
-          echo "endpoint=$ENDPOINT" >> $GITHUB_OUTPUT
-      
       - name: Test CosmosDB Access
         run: |
           echo "=== Testing CosmosDB Access ==="
@@ -74,17 +42,18 @@ jobs:
           from azure.identity import DefaultAzureCredential
           import os
           
-          # Get endpoint from environment
-          endpoint = "${{ steps.cosmos.outputs.endpoint }}"
+          # Use CosmosDB endpoint directly
+          endpoint = "https://a208790-eais-cosmosdb-llm-nonprod-use-v2.documents.azure.com:443/"
           database_name = "database-chatprofile"
           container_name = "container-chatprofile"
           
           print(f"Connecting to: {endpoint}")
           print(f"Database: {database_name}")
           print(f"Container: {container_name}")
+          print(f"Authentication: Managed Identity")
           
           try:
-              # Use managed identity
+              # Use managed identity - this works because we assigned Cosmos DB Data Contributor role
               credential = DefaultAzureCredential()
               client = CosmosClient(endpoint, credential)
               
@@ -113,17 +82,10 @@ jobs:
           except Exception as e:
               print(f"\n=== TEST FAILED ===")
               print(f"❌ Error: {str(e)}")
+              import traceback
+              traceback.print_exc()
               sys.exit(1)
           EOF
-      
-      - name: Check CosmosDB Network Configuration
-        run: |
-          echo "=== Current CosmosDB Network Configuration ==="
-          az cosmosdb show \
-            --name a208790-eais-cosmosdb-llm-nonprod-use-v2 \
-            --resource-group a208790-premium-apim-eastus \
-            --query "{publicNetworkAccess:publicNetworkAccess, isVirtualNetworkFilterEnabled:isVirtualNetworkFilterEnabled, privateEndpointConnections:privateEndpointConnections[0].privateLinkServiceConnectionState.status}" \
-            --output table
       
       - name: Summary
         if: always()
@@ -132,4 +94,5 @@ jobs:
           echo "Scenario: Public Access Disabled + Private Endpoint"
           echo "Runner: Self-hosted on Azure VM (VNet-integrated)"
           echo "Network: Private connectivity via VNet"
+          echo "Authentication: Managed Identity with CosmosDB Data Contributor role"
           echo "Status: Check steps above"
